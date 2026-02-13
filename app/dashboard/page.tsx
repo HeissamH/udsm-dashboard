@@ -1,105 +1,73 @@
-'use client';
-
-import DashboardLayout from '@/components/layout/DashboardLayout';
+import { Metadata } from 'next';
 import { MetricsGrid } from '@/components/dashboard/MetricsGrid';
+import { TimeSeriesChart } from '@/components/dashboard/TimeSeriesChart';
 import { WorldHeatMap } from '@/components/dashboard/WorldHeatMap';
-import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart';
-import { PapersTable } from '@/components/papers/PapersTable';
+import { PublicationTimeline } from '@/components/dashboard/PublicationTimeline';
 
-export default function DashboardPage() {
+export const metadata: Metadata = {
+    title: 'Analytics Dashboard | UDSM',
+    description: 'Global impact analytics for UDSM research publications',
+};
+
+async function getOverviewMetrics() {
+    const apiUrl = `${process.env.NEXT_PUBLIC_APP_URL}/api/analytics/overview`;
+    try {
+        console.log(`Fetching metrics from: ${apiUrl}`);
+        const response = await fetch(apiUrl, {
+            next: { revalidate: 300 }, // Cache for 5 minutes
+            headers: { 'Cache-Control': 'no-cache' }
+        });
+
+        if (!response.ok) {
+            console.error(`Failed to fetch metrics: ${response.status} ${response.statusText}`);
+            throw new Error(`Failed to fetch metrics: ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching overview metrics:', error);
+        // Return default values on error
+        return {
+            totalViews: 0,
+            totalDownloads: 0,
+            totalCitations: 0,
+            uniqueCountries: 0,
+            growthRate: {
+                views: 0,
+                downloads: 0,
+                citations: 0
+            }
+        };
+    }
+}
+
+export default async function DashboardPage() {
+    const metrics = await getOverviewMetrics();
+
     return (
-        <DashboardLayout>
-            {/* Page Title */}
-            <div className="mb-8">
-                <h1 className="text-3xl font-bold text-[#334E68] mb-2">
-                    Overview
-                </h1>
-                <p className="text-slate-600">
-                    Track the worldwide reach and influence of University of Dar es Salaam publications
+        <div className="space-y-8">
+            {/* Page Header */}
+            <div className="text-center">
+                <h1 className="text-5xl font-bold text-[#334E68]">Analytics Overview</h1>
+                <p className="text-xl text-slate-600 mt-4">
+                    Monitor the global reach and impact of UDSM research publications
                 </p>
             </div>
 
             {/* Metrics Grid */}
-            <div className="mb-8">
-                <MetricsGrid />
-            </div>
+            <MetricsGrid metrics={metrics} />
 
-            {/* Time Series Chart */}
-            <div className="mb-8">
-                <TimeSeriesChart
-                    title="Engagement Trends"
-                    description="Track views, downloads, and citations over time"
-                    defaultRange="30d"
-                    defaultType="line"
-                />
-            </div>
+            {/* Activity Trends and World Heat Map - Side by Side */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                {/* Time Series Chart */}
+                <TimeSeriesChart />
 
-            {/* World Heat Map */}
-            <div className="mb-8">
+                {/* World Heat Map */}
                 <WorldHeatMap />
             </div>
 
-            {/* Top Papers Table */}
-            <div className="mb-8">
-                <PapersTable />
-            </div>
-
-            {/* Additional Info Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm">
-                    <h3 className="text-lg font-semibold text-[#334E68] mb-3">📊 About This Dashboard</h3>
-                    <p className="text-sm text-slate-600 mb-4">
-                        This dashboard provides real-time analytics on the global visibility and impact of UDSM research publications.
-                    </p>
-                    <ul className="space-y-2 text-sm text-slate-600">
-                        <li>✓ Live tracking of views, downloads, and citations</li>
-                        <li>✓ Geographic distribution across 150+ countries</li>
-                        <li>✓ Privacy-preserving analytics (IP hashing)</li>
-                        <li>✓ Updates every 30 seconds</li>
-                    </ul>
-                </div>
-
-                <div className="bg-gradient-to-br from-[#334E68] to-[#243B53] rounded-xl p-6 text-white shadow-sm">
-                    <h3 className="text-lg font-semibold mb-3">🚀 System Status</h3>
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm">Backend APIs</span>
-                            <span className="px-2 py-1 bg-green-500 text-white text-xs rounded-full">Active</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm">Database</span>
-                            <span className="px-2 py-1 bg-yellow-500 text-white text-xs rounded-full">Setup Required</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm">Geolocation Service</span>
-                            <span className="px-2 py-1 bg-green-500 text-white text-xs rounded-full">Online</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm">Real-time Updates</span>
-                            <span className="px-2 py-1 bg-green-500 text-white text-xs rounded-full">Enabled</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Setup Notice */}
-            <div className="bg-blue-50 border border-blue-200 rounded-xl p-6">
-                <div className="flex items-start space-x-3">
-                    <div className="text-2xl">💡</div>
-                    <div>
-                        <h4 className="font-semibold text-[#334E68] mb-1">Next Steps</h4>
-                        <p className="text-sm text-slate-600 mb-2">
-                            To see live data in this dashboard, complete the following setup:
-                        </p>
-                        <ol className="text-sm text-slate-600 list-decimal list-inside space-y-1">
-                            <li>Configure Supabase connection in <code className="bg-blue-100 px-1 rounded">.env.local</code></li>
-                            <li>Push database schema: <code className="bg-blue-100 px-1 rounded">pnpm drizzle-kit push</code></li>
-                            <li>Seed sample data: <code className="bg-blue-100 px-1 rounded">pnpm db:seed</code></li>
-                            <li>Set up authentication with NextAuth.js</li>
-                        </ol>
-                    </div>
-                </div>
-            </div>
-        </DashboardLayout>
+            {/* Publication Performance Timeline */}
+            <PublicationTimeline />
+        </div>
     );
 }

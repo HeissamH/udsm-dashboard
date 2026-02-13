@@ -212,3 +212,164 @@ export async function getTopPapers(
         };
     });
 }
+/**
+ * Get time series data
+ */
+export async function getTimeSeriesData(
+    metric: 'views' | 'downloads' | 'citations',
+    groupBy: 'day' | 'month',
+    startDate?: Date,
+    endDate?: Date,
+    paperId?: string
+): Promise<TimeSeriesData> {
+    const conditions = [];
+
+    if (startDate) {
+        conditions.push(gte(analyticsEvents.timestamp, startDate));
+    }
+    if (endDate) {
+        conditions.push(lte(analyticsEvents.timestamp, endDate));
+    }
+    if (paperId) {
+        conditions.push(eq(analyticsEvents.paperId, paperId));
+    }
+
+    const eventTypeMap: Record<string, 'view' | 'download' | 'citation'> = {
+        'views': 'view',
+        'downloads': 'download',
+        'citations': 'citation'
+    };
+
+    // Default to 'view' if invalid metric is passed, though type safety should prevent this
+    const eventType = eventTypeMap[metric] || 'view';
+    conditions.push(eq(analyticsEvents.eventType, eventType));
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const dateFormat = groupBy === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM';
+    // Use raw string for format to avoid parameter index mismatch between select and group by
+    // Postgres requires the expressions to be identical, and $1 != $3
+    const dateExpression = sql<string>`to_char(${analyticsEvents.timestamp}, '${sql.raw(dateFormat)}')`;
+
+    const timeSeries = await db
+        .select({
+            date: dateExpression,
+            count: sql<number>`count(*)::int`
+        })
+        .from(analyticsEvents)
+        .where(whereClause)
+        .groupBy(dateExpression)
+        .orderBy(dateExpression);
+
+    return {
+        data: timeSeries.map((item) => ({
+            date: item.date,
+            views: metric === 'views' ? item.count : 0,
+            downloads: metric === 'downloads' ? item.count : 0,
+            citations: metric === 'citations' ? item.count : 0,
+        })),
+    };
+}
+
+export interface PublicationTimelineData {
+    ageBuckets: Array<{
+        bucket: string;
+        label: string;
+        views: number;
+        downloads: number;
+        paperCount: number;
+    }>;
+    scatterData: Array<{
+        paperId: string;
+        title: string;
+        daysSincePublished: number;
+        views: number;
+        downloads: number;
+        isEvergreen: boolean;
+        isTrending: boolean;
+    }>;
+}
+
+/**
+ * Get publication performance timeline
+ */
+export async function getPublicationTimeline(): Promise<PublicationTimelineData> {
+    // Get all papers with their publication dates
+    const allPapers = await db
+        .select({
+            id: papers.id,
+            title: papers.title,
+            publicationDate: papers.publicationDate,
+        })
+        .from(papers);
+
+    // Get aggregated metrics for each paper
+    const paperMetrics = await db
+        .select({
+            paperId: analyticsEvents.paperId,
+            views: sql<number>`count(*) filter (where ${analyticsEvents.eventType} = 'view')::int`,
+            downloads: sql<number>`count(*) filter (where ${analyticsEvents.eventType} = 'download')::int`,
+            recentViews: sql<number>`count(*) filter (where ${analyticsEvents.eventType} = 'view' and ${analyticsEvents.timestamp} > now() - interval '30 days')::int`,
+        })
+        .from(analyticsEvents)
+        .groupBy(analyticsEvents.paperId);
+
+    const now = new Date();
+    const buckets: Record<string, { label: string; views: number; downloads: number; count: number }> = {
+        '0-30': { label: '< 1 Month', views: 0, downloads: 0, count: 0 },
+        '31-90': { label: '1-3 Months', views: 0, downloads: 0, count: 0 },
+        '91-180': { label: '3-6 Months', views: 0, downloads: 0, count: 0 },
+        '181+': { label: '> 6 Months', views: 0, downloads: 0, count: 0 },
+    };
+
+    const scatterData: PublicationTimelineData['scatterData'] = [];
+
+    for (const paper of allPapers) {
+        const metrics = paperMetrics.find(m => m.paperId === paper.id) || { views: 0, downloads: 0, recentViews: 0 };
+
+        // Calculate days since publication
+        const pubDate = new Date(paper.publicationDate);
+        const diffTime = Math.abs(now.getTime() - pubDate.getTime());
+        const daysSincePublished = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+        // Determine bucket key
+        let bucketKey: string = '181+';
+        if (daysSincePublished <= 30) bucketKey = '0-30';
+        else if (daysSincePublished <= 90) bucketKey = '31-90';
+        else if (daysSincePublished <= 180) bucketKey = '91-180';
+
+        if (buckets[bucketKey]) {
+            buckets[bucketKey].views += metrics.views;
+            buckets[bucketKey].downloads += metrics.downloads;
+            buckets[bucketKey].count++;
+        }
+
+        const isEvergreen = daysSincePublished > 180 && metrics.recentViews > 10;
+        const isTrending = daysSincePublished <= 90 && metrics.views > 50;
+
+        scatterData.push({
+            paperId: paper.id,
+            title: paper.title,
+            daysSincePublished,
+            views: metrics.views,
+            downloads: metrics.downloads,
+            isEvergreen,
+            isTrending
+        });
+    }
+
+    // Convert buckets object to array
+    const ageBuckets = Object.keys(buckets).map(key => ({
+        bucket: key,
+        label: buckets[key].label,
+        views: buckets[key].views,
+        downloads: buckets[key].downloads,
+        paperCount: buckets[key].count
+    }));
+
+    // Return top 50 papers for scatter plot to avoid clutter
+    return {
+        ageBuckets,
+        scatterData: scatterData.sort((a, b) => b.views - a.views).slice(0, 50)
+    };
+}

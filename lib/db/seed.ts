@@ -133,13 +133,13 @@ async function seed() {
             {
                 email: 'researcher@udsm.ac.tz',
                 name: 'Dr. Amina Hassan',
-                role: 'researcher',
+                role: 'admin',
                 password: '$2a$10$placeholder',
             },
             {
                 email: 'viewer@udsm.ac.tz',
                 name: 'Public Viewer',
-                role: 'viewer',
+                role: 'public',
                 password: '$2a$10$placeholder',
             },
         ]).returning();
@@ -151,18 +151,18 @@ async function seed() {
         const insertedPapers = [];
 
         for (const paperInfo of paperData) {
-            const [paper] = await db.insert(papers).values({
+            const [paper] = await db.insert(papers).values([{
                 title: paperInfo.title,
                 abstract: paperInfo.abstract,
                 authors: paperInfo.authors,
                 keywords: ['Research', paperInfo.category, 'UDSM', 'Tanzania'],
-                publicationDate: subMonths(new Date(), Math.floor(Math.random() * 24)),
+                publicationDate: subMonths(new Date(), Math.floor(Math.random() * 24)).toISOString().split('T')[0],
                 journalName: paperInfo.journalName,
                 pdfUrl: `https://repository.udsm.ac.tz/papers/${Math.random().toString(36).substring(7)}.pdf`,
                 category: paperInfo.category,
                 status: 'published',
                 uploadedBy: usersList[Math.floor(Math.random() * usersList.length)].id,
-            }).returning();
+            }]).returning();
 
             insertedPapers.push(paper);
         }
@@ -235,6 +235,7 @@ async function seed() {
                 city: `${country.name} City`,
                 latitude: (Math.random() * 180 - 90).toString(),
                 longitude: (Math.random() * 360 - 180).toString(),
+                expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
             });
         }
         await db.insert(geolocationCache).values(geoEntries);
@@ -245,13 +246,13 @@ async function seed() {
         let citationRecordCount = 0;
         for (let i = 0; i < 30; i++) {
             const randomPaper = insertedPapers[Math.floor(Math.random() * insertedPapers.length)];
-            await db.insert(citations).values({
+            await db.insert(citations).values([{
                 paperId: randomPaper.id,
-                citingWork: `Research Paper ${i + 1}`,
+                citingWorkTitle: `Research Paper ${i + 1}`,
                 citingAuthors: ['Dr. External Researcher', 'Prof. Another Scholar'],
-                citationDate: subMonths(now, Math.floor(Math.random() * 12)),
+                citationDate: subMonths(now, Math.floor(Math.random() * 12)).toISOString().split('T')[0],
                 source: ['Google Scholar', 'ResearchGate', 'PubMed'][Math.floor(Math.random() * 3)],
-            });
+            }]);
             citationRecordCount++;
         }
         console.log(`✅ Created ${citationRecordCount} citation records\n`);
